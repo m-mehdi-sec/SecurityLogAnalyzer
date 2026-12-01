@@ -1,0 +1,15 @@
+2026-12-01 08:00:01 INFO Login successful user=alice ip=192.168.1.10
+2026-12-01 08:01:14 WARNING Login failed user=admin ip=192.168.1.50
+2026-12-01 08:01:18 WARNING Login failed user=admin ip=192.168.1.50
+2026-12-01 08:01:23 WARNING Login failed user=admin ip=192.168.1.50
+2026-12-01 08:01:30 ERROR Unauthorized access user=admin ip=192.168.1.50
+2026-12-01 08:02:11 INFO Login successful user=bob ip=192.168.1.20
+2026-12-01 08:03:05 WARNING Login failed user=charlie ip=192.168.1.60
+2026-12-01 08:04:17 INFO File accessed user=alice
+2026-12-01 08:05:29 ERROR Permission denied user=guest
+2026-12-01 08:06:42 INFO Login successful user=admin ip=192.168.1.50
+2026-12-01 08:07:01 WARNING Login failed user=admin ip=192.168.1.50
+2026-12-01 08:07:10 WARNING Login failed user=admin ip=192.168.1.50
+2026-12-01 08:07:19 WARNING Login failed user=bob ip=10.0.0.25
+2026-12-01 08:08:05 ERROR Connection refused ip=10.0.0.25
+2026-12-01 08:09:42 INFO Login successful user=alice ip=192.168.1.10
