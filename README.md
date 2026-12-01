@@ -98,3 +98,13 @@ The following five assignment quality assurance tests completed successfully:
 ## AI-assisted development
 
 GitHub Copilot Agent was used to support incremental development, troubleshooting, testing, and documentation. The generated implementation and analysis results were reviewed and verified throughout development.
+## Author
+
+**Muhammad Mehdi**
+
+IT Security Developer Student
+
+Focused on SOC operations, Blue Team security, threat detection, and security automation.
+
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/m-mehdi-sec)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-0077B5?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/m-mehdi-sec)
