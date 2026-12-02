@@ -1,103 +1,374 @@
 # Security Log Analyzer
 
-## Project overview and purpose
+A PowerShell-based security log analysis and detection tool for
+authentication monitoring, event correlation, and structured reporting.
 
-Security Log Analyzer is a small PowerShell project for reading simulated security events, classifying log lines, summarizing failed logins by IP address, and exporting results. It is an educational example, not a production intrusion detection system.
+## Overview
+
+SecurityLogAnalyzer is an educational security automation project
+that analyzes simulated security logs and identifies suspicious
+authentication patterns.
+
+The project demonstrates how raw log entries can be transformed
+into structured detection alerts containing timestamps, IP addresses,
+usernames, and supporting evidence.
+
+The objective is to support initial Security Operations Center (SOC)
+alert triage while developing practical skills in security automation,
+detection engineering, log analysis, and AI-assisted development.
+
+## Features
+
+- Structured authentication event parsing and validation
+- Failed-login aggregation by source IP address
+- Account compromise correlation
+- Password spray detection using rolling time windows
+- Invalid authentication event detection
+- Configurable detection thresholds
+- Structured CSV and JSON reports
+- Evidence preservation and alert enrichment
+- Duplicate alert prevention
+- Error handling and stale-report cleanup
+- Automated unit and integration testing
 
 ## Requirements
 
-- PowerShell 5.1 or later.
-- The input log at `input/security.log`.
-- No external modules are required.
-
-## Programming language
-
-The analyzer is written in PowerShell.
+- PowerShell 7.0 or later
+- Tested on Windows 11 with PowerShell 7.7.0
+- No external PowerShell modules required
 
 ## Project structure
 
 ```text
 SecurityLogAnalyzer/
+├── config/
+│   └── detection-rules.psd1
+├── docs/
+│   ├── ai-review.md
+│   └── testing.md
 ├── input/
-│   └── security.log
+│   ├── security.log
+│   └── advanced_security.log
 ├── output/                  # Generated at runtime
 │   ├── analysis.log
 │   ├── failed_logins.log
-│   └── security_report.csv
+│   ├── security_report.csv
+│   ├── advanced_alerts.csv
+│   └── advanced_alerts.json
 ├── scripts/
 │   └── analyze.ps1
+├── tests/
+│   └── Test-SecurityLogAnalyzer.ps1
 ├── .gitignore
 └── README.md
 ```
 
-## Usage instructions
+## Usage
 
-From the project root, run:
+Run the following commands from the project root using PowerShell 7.
+
+### Standard analysis
 
 ```powershell
 .\scripts\analyze.ps1
 ```
 
-The script reads `input/security.log`, displays classifications and summaries in the terminal, and writes its outputs to `output/`. The output directory is created if it does not exist.
+The default input is `input/security.log`.
 
-## Supported security events
+### Advanced analysis
 
-Each input line is classified and displayed as follows:
+```powershell
+.\scripts\analyze.ps1 -LogPath .\input\advanced_security.log
+```
 
-| Event text | Classification |
+The `LogPath` parameter allows a different input file to be selected.
+
+### Inspect generated alerts
+
+CSV:
+
+```powershell
+Import-Csv .\output\advanced_alerts.csv | Format-List *
+```
+
+JSON:
+
+```powershell
+Get-Content .\output\advanced_alerts.json -Raw |
+    ConvertFrom-Json | Format-List *
+```
+
+The output directory is created automatically.
+
+## Analysis workflow
+
+1. Load and validate the detection configuration.
+2. Read and classify the selected security log.
+3. Parse and validate authentication events.
+4. Correlate related events using detection rules.
+5. Aggregate valid failed logins by IP address.
+6. Generate structured reports with supporting evidence.
+
+### Supported security events
+
+| Event | Classification |
 | --- | --- |
-| `Login failed` | WARNING |
-| `Unauthorized access` | WARNING |
-| `Permission denied` | WARNING |
-| `Connection refused` | ERROR |
-| `Login successful` | INFO |
-| `File accessed` | INFO |
+| Login failed | WARNING |
+| Unauthorized access | WARNING |
+| Permission denied | WARNING |
+| Connection refused | ERROR |
+| Login successful | INFO |
+| File accessed | INFO |
 
-Other lines are displayed as `UNKNOWN`.
+Unrecognized event messages are classified as `UNKNOWN`.
 
-## IP extraction and grouping
+Authentication events are converted into structured PowerShell
+objects. Timestamps, usernames, and IPv4 addresses are validated
+before events are used in correlation.
 
-The analyzer extracts IPv4 addresses from the `ip=` field on `Login failed` lines only. Its regular expression accepts four decimal octets in the range 0–255. Missing or invalid values are ignored for IP grouping; repeated valid addresses are retained before grouping. Failed-login events without a valid IP are still included in the total event count and `failed_logins.log`.
+Timestamps must follow the `yyyy-MM-dd HH:mm:ss` format.
+IPv4 addresses must contain four valid decimal octets.
 
-## Detection rule
+Invalid authentication events are excluded from IP-based detection
+and aggregation. Recognized failed-login messages are preserved
+in the raw failed-login report, including invalid events.
 
-Valid IP addresses are grouped by occurrence and sorted from the highest count to the lowest. An IP with **three or more** failed login attempts is assigned `WARNING`; an IP with fewer attempts is assigned `INFO`. This rule has no time window.
+## Detection rules
 
-## Generated output files
+The following thresholds are the default configuration values.
 
-- `output/analysis.log` — timestamped execution messages at `INFO`, `WARNING`, or `ERROR` level. It is appended to on each run.
-- `output/failed_logins.log` — complete input lines containing failed login events.
-- `output/security_report.csv` — grouped results with exactly three columns: `IPAddress`, `FailedLogins`, and `Status`.
+| Rule | Detection condition | Time window |
+| --- | --- | --- |
+| Basic failed-login threshold | At least 3 valid failed logins from one IP | Entire input log |
+| POSSIBLE_ACCOUNT_COMPROMISE | At least 3 failed logins followed by a successful login for the same account and IP | 10 minutes |
+| POSSIBLE_PASSWORD_SPRAY | Failed logins against at least 3 unique accounts from one IP | Rolling 10 minutes |
+| INVALID_LOG_ENTRY | Missing or invalid authentication fields | Not applicable |
 
-The two reports are overwritten on each successful run to prevent stale or duplicate entries. If the input log is missing, the script removes those reports so previous results are not mistaken for current ones.
+### Basic failed-login threshold
 
-## Error handling
+Valid failed login events are grouped by IP address.
+Counts reaching the configured threshold receive a `WARNING`
+status. Lower counts receive an `INFO` status.
 
-The script reports a clear error if the input log cannot be found or read. File and report write failures are surfaced through the existing error handler and recorded in `analysis.log` when that log remains writable. A failed run exits with an error. If writing the execution log itself fails, the error is displayed in the terminal.
+### POSSIBLE_ACCOUNT_COMPROMISE
+
+Events are grouped by username and IP address and sorted
+chronologically.
+
+A successful login must occur within the configured time window
+of the earliest qualifying failed attempt.
+
+Each successful login closes the current sequence of failed
+attempts, preventing those attempts from being reused in
+subsequent compromise alerts.
+
+### POSSIBLE_PASSWORD_SPRAY
+
+Failed login events are evaluated within a rolling time window.
+
+Repeated attempts against the same account do not increase
+the unique-account count.
+
+Overlapping qualifying windows sharing failed login events
+are merged into a single alert per connected event chain.
+The merged chain may span more than the configured window,
+but each qualifying window must satisfy the configured limit.
+
+### INVALID_LOG_ENTRY
+
+Recognized authentication events containing missing or invalid
+timestamps, usernames, or IPv4 addresses generate individual alerts.
+
+The original log entry, line number, and validation error are
+preserved for investigation.
+
+All three advanced detection rules generate alerts with
+`WARNING` severity. Time-window boundaries are inclusive.
+
+## Configuration
+
+Detection thresholds are defined in `config/detection-rules.psd1`.
+
+| Setting | Default |
+| --- | ---: |
+| BasicFailedLoginThreshold | 3 |
+| AccountCompromiseMinFailures | 3 |
+| AccountCompromiseWindowMinutes | 10 |
+| PasswordSprayMinUniqueAccounts | 3 |
+| PasswordSprayWindowMinutes | 10 |
+
+All required settings must contain positive 32-bit integers.
+Missing or invalid settings cause the analysis to terminate
+with an error.
+
+Thresholds can be adjusted without modifying the detection engine.
+
+## Generated reports
+
+| File | Purpose |
+| --- | --- |
+| analysis.log | Timestamped execution history |
+| failed_logins.log | Original failed-login events |
+| security_report.csv | Valid failed-login counts and status by IP |
+| advanced_alerts.csv | Structured detection alerts |
+| advanced_alerts.json | Machine-readable detection alerts |
+
+### Alert schema
+
+| Field | Description |
+| --- | --- |
+| RuleName | Detection rule identifier |
+| Severity | Alert severity |
+| IPAddress | Associated source IP address |
+| Username | Associated account, when applicable |
+| FirstSeen | First relevant event timestamp |
+| LastSeen | Last relevant event timestamp |
+| Evidence | Supporting original log entries |
+| UniqueAccountCount | Number of distinct accounts |
+| LineNumber | Invalid log entry line number |
+| ValidationError | Reason for validation failure |
+
+CSV reports represent multiple evidence lines using a pipe separator.
+JSON reports preserve evidence as an array of strings and use
+`null` for missing or non-applicable fields.
+
+JSON reports always contain an array, including when there are
+zero or one alerts.
+
+### Report integrity and error handling
+
+Generated reports are overwritten rather than appended,
+preventing duplicate results across repeated executions.
+
+When no advanced alerts are detected, the CSV report contains
+only its headers and the JSON report contains an empty array.
+
+On analysis failure, the analyzer attempts to remove generated
+reports to prevent stale or incomplete results from being used.
+Cleanup failures are reported.
+
+The execution log is preserved and appended to across runs.
+Failed analyses return exit code `1`.
+
+Generated output files are excluded from version control.
+
+## Expected results
+
+Results using the default detection configuration:
+
+| Metric | Standard log | Advanced log |
+| --- | ---: | ---: |
+| Total log lines | 15 | 23 |
+| Failed login events | 7 | 12 |
+| Valid failed login events | 7 | 11 |
+| Invalid authentication events | 0 | 1 |
+| Advanced alerts | 1 | 3 |
+
+### Advanced detection results
+
+| Rule | Source IP | Account or finding | Time period |
+| --- | --- | --- | --- |
+| POSSIBLE_ACCOUNT_COMPROMISE | 192.168.1.50 | admin | 08:01:14-08:06:42 |
+| POSSIBLE_PASSWORD_SPRAY | 10.0.0.90 | 4 unique accounts | 08:10:00-08:13:00 |
+| INVALID_LOG_ENTRY | not_an_ip | guest, line 23 | 08:17:00 |
+
+All event timestamps refer to the simulated log dated 2026-12-01.
 
 ## Testing and verification
 
-The following five assignment quality assurance tests completed successfully:
+Run the automated test suite:
 
-1. **Baseline analysis:** The 15-line sample produced 7 failed-login events. `192.168.1.50` had 5 attempts (`WARNING`); `10.0.0.25` and `192.168.1.60` had 1 each (`INFO`).
-2. **Missing input file:** Temporarily renaming the input produced a clear error and exit code 1; stale reports were removed.
-3. **Restored input file:** The original input was restored byte-for-byte, and normal analysis resumed.
-4. **Dynamic count after adding a failed login:** Adding one failed login from `192.168.1.50` changed the total from 7 to 8 and that IP's count from 5 to 6.
-5. **Repeat runs:** Two runs against the original input each produced 7 failed-login lines and 3 CSV data rows. The reports were identical between runs, with no appended duplicates.
+```powershell
+pwsh -NoProfile -File .\tests\Test-SecurityLogAnalyzer.ps1
+```
 
-**Additional verification:** Repeated valid IPv4 addresses were retained. Missing or invalid addresses, and an IP on a non-failed-login line, were ignored.
+Latest verified result:
 
-## Known limitations
+```text
+Summary: Passed 44; Failed 0; Total 44
+```
 
-- The input data is simulated; a `WARNING` or other detection result does not prove that an intrusion occurred.
-- Event classification uses simple text matching rather than a formal log schema.
-- Only IPv4 addresses in the `ip=` field on failed-login events are grouped. IPv6 and other address formats are not supported.
-- Grouping and the three-attempt rule do not account for time windows, users, or other context.
-- Failed-login events with missing or invalid IP addresses are not included in the per-IP CSV.
+The test suite covers parsing, detection logic, configuration,
+report generation, error handling, and regression testing.
+
+Integration tests run in isolated temporary directories without
+modifying the project's original input logs or generated reports.
+
+| Rule | Positive test | Negative test |
+| --- | --- | --- |
+| Account compromise | Three failures followed by a success for the same account and IP within 10 minutes | Success after 10 minutes and one second from the earliest of three failures |
+| Password spray | Three unique accounts targeted from one IP within 10 minutes | Repeated failures against fewer than three unique accounts |
+| Invalid log entry | Authentication event with an invalid IPv4 address | Valid authentication event |
+
+All listed cases produced the expected results.
+
+See [Testing and Verification](docs/testing.md) for detailed
+test coverage and methodology.
 
 ## AI-assisted development
 
-GitHub Copilot Agent was used to support incremental development, troubleshooting, testing, and documentation. The generated implementation and analysis results were reviewed and verified throughout development.
+GitHub Copilot Agent was used to support implementation,
+troubleshooting, and test development.
+
+Generated code and test results were critically reviewed and
+independently verified before acceptance.
+
+Twenty review findings were documented and addressed, including
+implementation defects, incorrect test assertions, insufficient
+test coverage, and unnecessary code.
+
+See [AI-Assisted Development and Code Review](docs/ai-review.md)
+for the findings, corrections, verification, and lessons learned.
+
+## Known limitations
+
+- Designed for simulated security logs, not production monitoring.
+- Supports a specific authentication log format and IPv4 addresses.
+- The basic failed-login threshold has no time window.
+- Account correlation relies on the recorded username and source IP.
+- Distributed authentication attacks are not correlated across IPs.
+- Shared IP addresses and legitimate authentication failures may
+  generate false positives.
+- Missing log events can affect detection accuracy.
+- Timestamps are interpreted within the log's common time zone.
+- Production-scale performance has not been evaluated.
+
+Detection alerts require investigation before an incident can
+be confirmed.
+
+## Development reflection
+
+### Detection rule complexity
+
+Password spray detection required the most detailed specification
+because it combines rolling time windows, unique-account counting,
+and overlapping event-chain handling.
+
+Counting failed attempts alone would not have been sufficient.
+
+### Correlation accuracy
+
+Account compromise detection was verified through positive and
+negative tests involving different usernames, IP addresses,
+and time-window boundaries.
+
+### Alerts and confirmed incidents
+
+A detection alert indicates that observed events match a
+defined suspicious pattern. A confirmed incident requires
+additional investigation, context, and supporting evidence.
+
+Structured alerts support initial SOC triage by presenting
+relevant timestamps, IP addresses, accounts, and original
+evidence in a consistent format.
+
+### Production readiness
+
+Production use would require broader log-format support,
+performance testing, detection tuning, secure log handling,
+improved identity context, and integration with existing
+security monitoring platforms.
+
 ## Author
 
 **Muhammad Mehdi**
